@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
         scroll.addView(root); setContentView(scroll);
         TextView title = text("ADB 守护",32,Color.WHITE); title.setTypeface(null,Typeface.BOLD); root.addView(title);
         root.addView(text("Android TV  ·  开机恢复  ·  不接管桌面",16,0xff9eacc0));
+        root.addView(text("作者：gonwe  ·  github.com/gonwe/adb-guard-tv",14,0xff9eacc0));
         status = text("正在检查…",20,0xffe3edf7); status.setPadding(0,dp(18),0,dp(16)); root.addView(status);
         LinearLayout buttons = new LinearLayout(this); buttons.setOrientation(LinearLayout.HORIZONTAL); buttons.setGravity(Gravity.START);
         toggle = new Button(this); test = new Button(this); Button close = new Button(this); close.setText("返回电视");

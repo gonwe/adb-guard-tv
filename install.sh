@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-TV=${1:-192.168.0.174:5555}
+if [[ $# -lt 1 || -z "$1" ]]; then
+  echo "用法：bash install.sh <电视IP[:端口]> [APK路径]" >&2
+  exit 1
+fi
+TV=$1
 [[ "$TV" == *:* ]] || TV="$TV:5555"
 APK=${2:-dist/adb-guard.apk}
 PKG=io.github.adbguard.tv
