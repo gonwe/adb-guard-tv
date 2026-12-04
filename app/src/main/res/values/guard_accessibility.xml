@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources><string name="guard_accessibility_description">可选自启辅助：系统绑定时启动已启用的 ADB 守护。不读取屏幕内容，不执行界面操作，不接管桌面。</string></resources>

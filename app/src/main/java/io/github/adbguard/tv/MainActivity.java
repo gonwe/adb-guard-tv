@@ -7,6 +7,7 @@ import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -59,6 +60,13 @@ public final class MainActivity extends Activity {
         close.setOnClickListener(v -> finish());
         TextView note = text("启用后，开机与亮屏时检查本机 5555 端口。异常时最多尝试 3 次；可能短暂断开现有 ADB。\n请保留遥控器，并仅在可信局域网使用。关闭自动恢复不会主动关闭系统调试。",15,0xffb4c1d1);
         note.setPadding(0,dp(12),0,dp(16)); root.addView(note);
+        Button assist = new Button(this); assist.setText("打开系统无障碍设置（可选自启辅助）");
+        assist.setOnClickListener(v -> {
+            try { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+            catch (RuntimeException e) { State.record(this,"本机无障碍设置页面不可用"); update(); }
+        });
+        root.addView(assist);
+        root.addView(text("自启辅助：由系统绑定，仅启动守护，不读取屏幕或操作界面。启用后仍需开启自动恢复。",15,0xffb4c1d1));
         root.addView(text("最近运行记录",19,0xff9ac4ff));
         history = text("暂无",15,0xffcad5e1); history.setTextIsSelectable(false); root.addView(history);
         toggle.requestFocus();
@@ -82,7 +90,7 @@ public final class MainActivity extends Activity {
             });
         });
     }
-    @Override protected void onResume() { super.onResume(); visible = true; handler.removeCallbacks(refresh); handler.post(refresh); }
+    @Override protected void onResume() { super.onResume(); visible = true; if (State.enabled(this) && State.permitted(this) && State.supported()) startService(new Intent(this,GuardService.class).setAction(GuardService.START)); handler.removeCallbacks(refresh); handler.post(refresh); }
     @Override protected void onPause() { visible = false; handler.removeCallbacks(refresh); super.onPause(); }
     @Override protected void onDestroy() { probe.shutdown(); super.onDestroy(); }
 }
