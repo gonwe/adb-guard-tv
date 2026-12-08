@@ -2,14 +2,14 @@
 
 [English](#adb-guard-tv) | [简体中文](#简体中文)
 
+Maintainer: [gonwe](https://github.com/gonwe) · [Project standards](https://github.com/gonwe/gonwe/blob/main/PROJECT_STANDARDS.md)
+
 [![Build Android APK](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml/badge.svg)](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A lightweight Android TV utility that automatically attempts to restore network ADB after boot, designed for Xiaomi TVs where TCP port 5555 becomes unavailable during startup.
 
 No root, launcher replacement, third-party runtime libraries or external servers.
-
-Maintainer: [gonwe](https://github.com/gonwe).
 
 ## Features and compatibility
 
