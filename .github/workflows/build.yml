@@ -8,6 +8,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -21,8 +22,33 @@ jobs:
           SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
           if [[ ! -x "$SDKMANAGER" ]]; then SDKMANAGER="$(command -v sdkmanager)"; fi
           "$SDKMANAGER" --sdk_root="$SDK" 'platforms;android-35' 'build-tools;35.0.0'
-      - run: bash test.sh && bash build.sh
+      - name: Run local tests
+        run: bash test.sh
+      - name: Build and verify APK
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ADB_GUARD_KEYSTORE_B64 }}
+          ADB_GUARD_KEYPASS: ${{ secrets.ADB_GUARD_KEYPASS }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$KEYSTORE_B64" || -n "$ADB_GUARD_KEYPASS" ]]; then
+            if [[ -z "$KEYSTORE_B64" || -z "$ADB_GUARD_KEYPASS" ]]; then
+              echo "Both signing secrets are required" >&2
+              exit 1
+            fi
+            umask 077
+            export ADB_GUARD_KEYSTORE="$RUNNER_TEMP/adb-guard.jks"
+            trap 'rm -f -- "$ADB_GUARD_KEYSTORE"' EXIT
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ADB_GUARD_KEYSTORE"
+            unset KEYSTORE_B64
+          else
+            unset ADB_GUARD_KEYPASS
+            echo "No signing secrets configured; this build uses a temporary key."
+          fi
+          bash build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: adb-guard-apk
           path: dist/adb-guard.apk
+          if-no-files-found: error
+          retention-days: 30

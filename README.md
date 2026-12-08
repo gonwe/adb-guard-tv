@@ -22,7 +22,7 @@ Tested on MiTV4-ANSM0 (xmen / gxbaby, board txl_xmen_t32x / 632), Android 6.0.1 
 
 ## Download and install
 
-Download the `adb-guard-apk` artifact from a successful [GitHub Actions build](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml) and extract `adb-guard.apk`. Artifacts may require login and expire. CI generates a temporary signing key, so builds may not upgrade each other.
+Download the `adb-guard-apk` artifact from a successful [GitHub Actions build](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml) and extract `adb-guard.apk`. Artifacts may require login and expire. Without signing secrets, CI generates a temporary signing key, so builds may not upgrade each other. For stable upgrades, configure both `ADB_GUARD_KEYSTORE_B64` (base64 of a JKS with alias `adbguard`) and `ADB_GUARD_KEYPASS` (the store and key password) as repository Actions secrets. Back up the key offline and never commit it. Use the same existing installation key if available; otherwise one reinstall is required.
 
 Enable and authorize ADB using the TV's original settings first. Replace the example IP with your TV's address. Commands use Bash.
 
@@ -252,3 +252,9 @@ adb -s "$TV" uninstall io.github.adbguard.tv
 本项目使用原生 Java 和 Android API 独立实现。参考同类问题的公开技术讨论：[Aerial TV 项目](https://github.com/pengchujin/aerial-tv)，但不安装、不依赖其应用或代码。
 
 作者：[gonwe](https://github.com/gonwe)。本项目以 [MIT License](LICENSE) 开源。
+
+### CI 签名与网络安全
+
+默认 CI 使用临时签名。为持续升级，可在仓库 Actions secrets 中同时配置 `ADB_GUARD_KEYSTORE_B64` 与 `ADB_GUARD_KEYPASS`，证书别名须为 `adbguard`，密钥与证书库使用相同密码；不应提交证书文件或公开密码。若签名与已安装版本不同，需先卸载本应用后重新配置。构建完成不代表已完成真机测试。
+
+网络 ADB 仅应在受信任的局域网使用；禁止将 5555 端口映射到互联网，使用后可关闭自动恢复并关闭调试功能。不同电视固件可能限制恢复行为。
