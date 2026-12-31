@@ -1,260 +1,163 @@
+<div align="center">
+
 # ADB Guard TV
 
-[English](#adb-guard-tv) | [简体中文](#简体中文)
-
-Maintainer: [gonwe](https://github.com/gonwe) · [Project standards](https://github.com/gonwe/gonwe/blob/main/PROJECT_STANDARDS.md)
+**轻量、独立的 Android TV 网络 ADB 开机自愈守护工具（专为小米电视重启后 5555 端口失效设计）**
 
 [![Build Android APK](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml/badge.svg)](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-00B578.svg)](LICENSE)
+[![Android](https://img.shields.io/badge/Android-6.0%20~%2010.0%20(API%2023--29)-3DDC84?logo=android&logoColor=white)](#实测兼容性)
+[![Zero Root](https://img.shields.io/badge/Root-Not%20Required-415FFF)](#核心特性)
 
-A lightweight Android TV utility that automatically attempts to restore network ADB after boot, designed for Xiaomi TVs where TCP port 5555 becomes unavailable during startup.
+简体中文 | [English](README.en.md)
 
-No root, launcher replacement, third-party runtime libraries or external servers.
+</div>
 
-## Features and compatibility
+---
 
-- Boot broadcast, optional accessibility service binding, screen-on and app-open checks.
-- Limited retries based on localhost TCP port 5555 and the global ADB setting.
-- Remote-friendly Chinese UI, manual recovery and recent logs.
-- The optional accessibility helper does not read screen content, simulate input or replace HOME.
+## 为什么做 ADB Guard TV？
 
-Tested on MiTV4-ANSM0 (xmen / gxbaby, board txl_xmen_t32x / 632), Android 6.0.1 (API 23), firmware 22.10.20.3352. Version 0.2.0 passed manual recovery and one unattended ADB reboot test. Full power-off cold boot, long standby wake-up and other models are not yet verified. The app permits Android 6–10 (API 23–29); manufacturer restrictions may prevent recovery.
+部分小米电视重启后，系统设置里的「ADB 调试」开关仍显示开启，但本机 TCP `5555` 端口实际并未监听，导致电脑无法继续通过网络 ADB 连接。  
+**ADB Guard TV** 用原生 Java 与 Android API 独立实现，在**无需 ROOT、不替换原厂桌面、不引入第三方运行库、不连接外部服务器**的前提下，开机自动检测并尝试恢复网络 ADB。
 
-## Download and install
+---
 
-Download the `adb-guard-apk` artifact from a successful [GitHub Actions build](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml) and extract `adb-guard.apk`. Artifacts may require login and expire. Without signing secrets, CI generates a temporary signing key, so builds may not upgrade each other. For stable upgrades, configure both `ADB_GUARD_KEYSTORE_B64` (base64 of a JKS with alias `adbguard`) and `ADB_GUARD_KEYPASS` (the store and key password) as repository Actions secrets. Back up the key offline and never commit it. Use the same existing installation key if available; otherwise one reinstall is required.
+## 核心特性
 
-Enable and authorize ADB using the TV's original settings first. Replace the example IP with your TV's address. Commands use Bash.
+- **多触发入口**：支持开机广播触发、可选无障碍服务绑定（第二自启入口）、亮屏检测以及手动打开应用检查。
+- **有限重试、不打扰正常连接**：仅检测本机 `127.0.0.1:5555` 与 `Settings.Global.ADB_ENABLED` 状态，端口正常时绝不重启 ADB；异常时按策略有限重试（每个检查窗口最多 3 次）。
+- **遥控器友好界面**：原生中文电视 UI，支持方向键/确认键操控、手动立即恢复与最近 12 条日志查看。
+- **最小权限与零侵入**：可选无障碍服务**不读取屏幕内容、不模拟输入、不接管 HOME**，不修改系统分区或 ADB 授权密钥。
 
-```bash
-TV=192.168.1.100:5555
-adb connect "$TV"
-adb -s "$TV" install -r adb-guard.apk
-adb -s "$TV" shell pm grant io.github.adbguard.tv android.permission.WRITE_SECURE_SETTINGS
-adb -s "$TV" shell am start -n io.github.adbguard.tv/.MainActivity
-```
-
-On the TV, select **开启自动恢复** (Enable automatic recovery). Allow background startup if the firmware provides that setting. If installation fails with a signature mismatch, uninstall only this app after accepting that its settings will be erased, then install and configure again.
-
-## Optional accessibility startup helper
-
-If the boot broadcast is unreliable, explicitly enable the helper in accessibility settings. Some Xiaomi TVs hide this page; the following command appends the helper without replacing existing services.
-
-```bash
-adb -s "$TV" shell '
-OLD=$(settings get secure enabled_accessibility_services)
-NEW=io.github.adbguard.tv/io.github.adbguard.tv.GuardAccessibilityService
-case ":$OLD:" in
-  *":$NEW:"*) ;;
-  *) case "$OLD" in
-       null|"") settings put secure enabled_accessibility_services "$NEW" ;;
-       *) settings put secure enabled_accessibility_services "$OLD:$NEW" ;;
-     esac ;;
-esac
-settings put secure accessibility_enabled 1
-settings get secure enabled_accessibility_services
-'
-```
-
-Automatic recovery must also be enabled in the app. Check for the helper binding log with `adb -s "$TV" logcat -d -s AdbGuard:I`. A saved setting alone does not guarantee the system will bind it after reboot.
-
-## How it works
-
-After boot/helper binding, checks start after about 15 seconds (about 5 seconds for screen-on). The service checks localhost port 5555 and `Settings.Global.ADB_ENABLED`. If disabled, it attempts to enable ADB; if enabled but the port is unavailable, it attempts to toggle the setting off, wait three seconds, and turn it back on. It waits six seconds before checking again.
-
-Each recovery window lasts up to about three minutes, checks roughly every 20 seconds, and permits up to three recovery attempts. It then waits for the next trigger. The last 12 log entries are retained. Disabling recovery does not turn off the TV's own ADB setting.
-
-## Verify and troubleshoot
-
-```bash
-adb -s "$TV" logcat -d -s AdbGuard:I
-adb -s "$TV" reboot
-```
-
-Do not open the app or change TV debugging settings during the reboot test. Once the network is back, run `adb connect "$TV"` and `adb -s "$TV" shell id`. Observe for a few more minutes: ADB may initially be available and then disappear during startup.
-
-Check the automatic recovery setting, granted permission, boot logs, helper binding, TV IP, LAN isolation and ADB authorization if recovery fails. Localhost reachability alone does not prove LAN connectivity. Keep the remote control available for manual recovery.
-
-## Build from source
-
-Requires JDK 17, zip, Android SDK Platform 35 and Build Tools 35.0.0. No Gradle required.
-
-```bash
-git clone https://github.com/gonwe/adb-guard-tv.git
-cd adb-guard-tv
-export ANDROID_HOME="$HOME/Android/Sdk"
-"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
-bash test.sh
-bash build.sh
-```
-
-Output: `dist/adb-guard.apk`. Install using `bash install.sh 192.168.1.100:5555` with your own TV IP. Keep the local signing key at `.signing/guard.jks` private. Custom JKS keys (alias adbguard) can be supplied using `ADB_GUARD_KEYSTORE` and `ADB_GUARD_KEYPASS`. CI runs policy tests, builds and verifies signing.
-
-## Disable, uninstall and security
-
-Select **关闭自动恢复** (Disable automatic recovery), disable the optional accessibility helper in system settings if available, or uninstall the app:
-
-```bash
-adb -s "$TV" uninstall io.github.adbguard.tv
-```
-
-Uninstalling does not disable native ADB. Turn off debugging in the TV settings when no longer needed. Use only your own devices on trusted networks, retain native ADB authorization and never expose TCP 5555 to the public internet. Recovery may briefly disconnect ADB and is not guaranteed on every firmware.
-
-Report issues with model, Android version, firmware and relevant logs; omit serial numbers, MAC addresses and private keys.
-
-## License
-
-[MIT](LICENSE). Independently implemented using Java and Android APIs. The [Aerial TV project](https://github.com/pengchujin/aerial-tv) provides public discussion of similar issues; this application does not install or depend on it.
-
-## 简体中文
-
-[![Build Android APK](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml/badge.svg)](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Android](https://img.shields.io/badge/Android-6.0%2B-green.svg)](#兼容性)
-
-一个轻量、独立的 Android TV ADB 开机恢复工具。针对部分小米电视重启后调试开关仍开启、但 TCP 5555 无法连接的问题，自动检测并尝试恢复网络 ADB。
-
-**无需 ROOT、无需替换原厂桌面、不依赖第三方桌面或运行库、不连接外部服务器。**
-
-作者与维护者：[gonwe](https://github.com/gonwe) · [问题反馈](https://github.com/gonwe/adb-guard-tv/issues)
-
-## 功能
-
-- 开机广播触发恢复检查；可选无障碍服务作为系统绑定的第二启动入口。
-- 前台守护服务支持亮屏检查，打开应用时也可触发检查。
-- 检测本机 TCP 5555 端口及 ADB 开关状态，异常时有限重试，正常时不主动重启 ADB。
-- 中文电视界面，支持遥控器操作、手动恢复及最近运行日志。
-- 不读取无障碍窗口内容，不执行界面操作，不接管 HOME，不修改系统分区或 ADB 授权密钥。
-
-## 兼容性
-
-| 项目 | 实测信息 |
-| --- | --- |
-| 电视型号 | MiTV4-ANSM0 |
-| 设备代号 / 平台 | xmen / gxbaby |
-| 主板平台 / ID | txl_xmen_t32x / 632 |
-| Android | 6.0.1（API 23） |
-| 固件 | 22.10.20.3352 |
-| 真机验证版本 | v0.2.0（v0.2.1 仅更新作者信息与文档） |
-| 手动恢复 | 已通过 |
-| ADB reboot 后自动恢复 | 已通过一次真机测试 |
-| 完全断电冷启动 / 长期待机唤醒 | 尚未完成验证 |
-
-应用设置允许 Android 6–10（API 23–29）启用，其他电视及固件尚未验证。Android 版本符合要求并不代表厂商一定允许自启或恢复网络 ADB。
-
-## 下载
-
-在 [GitHub Actions](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml) 中打开最近一次成功的 **Build Android APK**，下载 Artifacts 中的 `adb-guard-apk`，解压得到 `adb-guard.apk`。
-
-GitHub Actions 产物可能需要登录，且有保留期限。当前 CI 每次默认生成测试签名，**不同构建之间可能不能覆盖安装**。请勿将测试签名当成正式发布签名。
-
-## 安装与授权
-
-准备电脑端 ADB，先在电视原厂设置中开启调试，并按电视提示授权电脑。以下 IP 为示例，替换成自己的电视地址；命令使用 Bash。
-
-```bash
-TV=192.168.1.100:5555
-adb connect "$TV"
-adb -s "$TV" install -r adb-guard.apk
-adb -s "$TV" shell pm grant io.github.adbguard.tv android.permission.WRITE_SECURE_SETTINGS
-adb -s "$TV" shell am start -n io.github.adbguard.tv/.MainActivity
-```
-
-若覆盖安装出现 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，说明签名不同。确认愿意清除旧版配置后，可先卸载旧版，再重新安装、授权和配置。不要直接卸载其他应用。
-
-打开「ADB 守护」，确认授权成功，选择「开启自动恢复」。若原厂系统提供后台自启管理，允许本应用启动。首次配置建议保留电视遥控器。
-
-## 可选：无障碍自启辅助
-
-如果开机广播无法可靠启动守护，推荐启用「ADB 守护自启辅助」。部分小米电视没有原生无障碍设置页面，可在用户明确同意后通过下面的命令配置。它仅用于系统绑定时启动已启用的守护程序，不读取屏幕或模拟点击。
-
-脚本会保留原有服务列表，并避免重复添加。
-
-```bash
-adb -s "$TV" shell '
-OLD=$(settings get secure enabled_accessibility_services)
-NEW=io.github.adbguard.tv/io.github.adbguard.tv.GuardAccessibilityService
-case ":$OLD:" in
-  *":$NEW:"*) ;;
-  *) case "$OLD" in
-       null|"") settings put secure enabled_accessibility_services "$NEW" ;;
-       *) settings put secure enabled_accessibility_services "$OLD:$NEW" ;;
-     esac ;;
-esac
-settings put secure accessibility_enabled 1
-settings get secure enabled_accessibility_services
-'
-```
-
-仍需在应用中开启自动恢复。可通过 `adb -s "$TV" logcat -d -s AdbGuard:I` 检查是否出现「系统已绑定自启辅助」。配置存在不等于开机后一定绑定成功。
+---
 
 ## 工作原理
 
-1. 开机广播或无障碍服务绑定后，守护服务延迟约 15 秒开始检查；亮屏触发则延迟约 5 秒。
-2. 检测 `127.0.0.1:5555` 与 `Settings.Global.ADB_ENABLED`。
-3. 当 ADB 开关关闭时尝试开启；若开关已打开而端口异常，尝试关闭、等待 3 秒并重新开启，再等待 6 秒复查。
-4. 每个检查窗口最长约 3 分钟，检查间隔约 20 秒，最多 3 次恢复尝试。窗口结束后等待下一次触发，不持续高频轮询。
-5. 保留最近 12 条日志。关闭自动恢复不会主动关闭原厂 ADB。
+```mermaid
+flowchart LR
+  Trigger["开机广播 / 无障碍绑定 / 亮屏"] --> Delay["延迟 5~15s"]
+  Delay --> Check{"检测 127.0.0.1:5555<br/>与 ADB_ENABLED"}
+  Check -- "端口正常" --> Idle["保持静默，等待下次触发"]
+  Check -- "开关关闭" --> Enable["开启 ADB_ENABLED"]
+  Check -- "开关开但端口不可达" --> Toggle["关闭 → 等 3s → 重开 → 等 6s 复查"]
+  Enable --> Retry{"窗口≤3分钟 / 最多3次"}
+  Toggle --> Retry
+  Retry -- "未超限" --> Check
+  Retry -- "达上限" --> Idle
+```
 
-检查本机端口并不等同于局域网连接成功，实际效果应以电脑端 ADB 连接为准。
+---
 
-## 验证与排查
+## 实测兼容性
+
+| 项目 | 实测信息 |
+| :--- | :--- |
+| 电视型号 | `MiTV4-ANSM0` |
+| 设备代号 / 主板 | `xmen / gxbaby`（`txl_xmen_t32x / 632`） |
+| 系统与固件 | Android 6.0.1（API 23）· 固件 `22.10.20.3352` |
+| 已验证场景 | 手动恢复已通过 · `adb reboot` 无人值守自动恢复已通过真机测试 |
+| 尚未验证 | 完全断电冷启动、长期待机唤醒与其他机型固件 |
+
+> 应用支持 Android 6–10（API 23–29）；是否允许自启与恢复取决于具体厂商固件限制。
+
+---
+
+## 安装与授权
+
+### 1. 获取 APK
+
+前往 [GitHub Actions](https://github.com/gonwe/adb-guard-tv/actions/workflows/build.yml) 下载最新成功构建的 `adb-guard-apk` 产物并解压得到 `adb-guard.apk`，或参考下方[本地构建](#本地构建无-gradle)自行编译。
+
+> 注意：未配置仓库签名 Secrets 时，CI 每次使用临时签名，不同构建之间无法直接覆盖安装。若需长期覆盖升级，建议自行构建或配置固定签名密钥。
+
+### 2. 安装并授予 `WRITE_SECURE_SETTINGS`
+
+先在电视原厂设置中开启调试并完成电脑端 ADB 授权，将下方示例 IP 替换为你的电视地址：
+
+```bash
+TV=192.168.1.100:5555
+adb connect "$TV"
+adb -s "$TV" install -r adb-guard.apk
+adb -s "$TV" shell pm grant io.github.adbguard.tv android.permission.WRITE_SECURE_SETTINGS
+adb -s "$TV" shell am start -n io.github.adbguard.tv/.MainActivity
+```
+
+打开电视端「**ADB 守护**」，确认授权状态正常后选择「**开启自动恢复**」。若系统有自启管理页面，请允许本应用后台自启。
+
+### 3. 可选：启用无障碍自启辅助
+
+如果开机广播在某些固件上不稳定，可通过以下安全追加命令开启无障碍自启辅助（不会覆盖已有无障碍服务）：
+
+```bash
+adb -s "$TV" shell '
+OLD=$(settings get secure enabled_accessibility_services)
+NEW=io.github.adbguard.tv/io.github.adbguard.tv.GuardAccessibilityService
+case ":$OLD:" in
+  *":$NEW:"*) ;;
+  *) case "$OLD" in
+       null|"") settings put secure enabled_accessibility_services "$NEW" ;;
+       *) settings put secure enabled_accessibility_services "$OLD:$NEW" ;;
+     esac ;;
+esac
+settings put secure accessibility_enabled 1
+settings get secure enabled_accessibility_services
+'
+```
+
+---
+
+## 验证与故障排查
 
 ```bash
 adb -s "$TV" logcat -d -s AdbGuard:I
 adb -s "$TV" reboot
 ```
 
-电视重启后保持遥控器可用，不手动打开守护或调试设置，待网络恢复后执行 `adb connect "$TV"` 和 `adb -s "$TV" shell id`。实测固件在启动阶段可能先打开 ADB、随后关闭，再由守护恢复，建议在首次连接后继续观察数分钟。
+重启后保持遥控器在手边，不手动操作调试设置，等待联网后执行 `adb connect "$TV"` 与 `adb -s "$TV" shell id`（建议首次连上后继续观察数分钟，确认不会被启动后期脚本关闭）。
 
-| 现象 | 排查方法 |
-| --- | --- |
-| 手动恢复成功，开机失败 | 检查自动恢复开关、开机广播日志及自启辅助绑定 |
-| 缺少授权 | 重新检查 WRITE_SECURE_SETTINGS 授权 |
-| 本机 5555 正常，但电脑连不上 | 检查 IP、DHCP 地址变化、局域网隔离及 ADB 授权 |
-| 三次恢复仍失败 | 固件可能不支持该恢复方式；用遥控器恢复原厂调试设置 |
+| 现象 | 排查建议 |
+| :--- | :--- |
+| 手动恢复正常，开机未恢复 | 检查「自动恢复」开关、`AdbGuard` 开机日志及无障碍辅助绑定状态 |
+| 提示缺少权限 | 重新执行 `pm grant ... WRITE_SECURE_SETTINGS` |
+| 本机 `5555` 正常但电脑连不上 | 检查电视 DHCP IP 是否变化、路由器局域网隔离与 ADB 授权 |
+| 3 次重试后仍失败 | 厂商固件可能拦截了切换行为，请使用遥控器手动开启原厂调试开关 |
 
-反馈问题时请附电视型号、Android 版本、固件版本与相关日志，**不要上传序列号、MAC 地址、ADB 私钥或其他私人信息**。
+---
 
-## 本地构建
+## 本地构建（无 Gradle）
 
-依赖 JDK 17、zip、Android SDK Platform 35、Build Tools 35.0.0。不需要 Gradle 或完整 Android Studio。
+依赖 JDK 17、`zip`、Android SDK Platform 35 与 Build Tools 35.0.0（无需 Gradle 或完整 Android Studio）：
 
 ```bash
 git clone https://github.com/gonwe/adb-guard-tv.git
 cd adb-guard-tv
 export ANDROID_HOME="$HOME/Android/Sdk"
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0'
-bash test.sh
-bash build.sh
+
+bash test.sh                               # 运行恢复策略单元测试
+bash build.sh                              # 输出 dist/adb-guard.apk
+bash install.sh 192.168.1.100:5555         # 替换为你的电视 IP
 ```
 
-SDK 安装见 [Android 官方文档](https://developer.android.com/tools/sdkmanager)。如有需要，先阅读并接受 SDK 许可证。
+> 默认本地签名存放在 `.signing/guard.jks`（已被 `.gitignore` 忽略，请勿提交）。可通过 `ADB_GUARD_KEYSTORE` / `ADB_GUARD_KEYPASS` 指定自有 JKS 密钥（别名 `adbguard`）；CI 持续签名需在仓库 Secrets 中同时配置 `ADB_GUARD_KEYSTORE_B64` 与 `ADB_GUARD_KEYPASS`。
 
-产物位于 `dist/adb-guard.apk`。可运行 `bash install.sh 192.168.1.100:5555`，替换为实际设备地址。默认本地签名存放于 `.signing/guard.jks`，请妥善保管，不要提交到仓库。可通过 `ADB_GUARD_KEYSTORE` 与 `ADB_GUARD_KEYPASS` 使用自有 JKS 密钥（别名 adbguard）。
+---
 
-GitHub Actions 支持 push 到 main 或手动触发构建，并运行恢复策略单元测试、编译及签名校验。
+## 停用、卸载与安全提示
 
-## 停用与卸载
-
-在应用内选择「关闭自动恢复」。如启用了自启辅助，可在原生无障碍设置中禁用该服务（如有），或卸载应用。卸载不会主动关闭原厂 ADB；如不再需要网络调试，请手动关闭原厂设置中的调试开关。
+在应用内点击「**关闭自动恢复**」，或直接卸载（卸载不会关闭原厂 ADB 开关）：
 
 ```bash
 adb -s "$TV" uninstall io.github.adbguard.tv
 ```
 
-**安全提示：** 只在自己的设备和可信局域网内使用，保留原厂 ADB 授权机制，不要将 TCP 5555 映射到公网。恢复过程可能短暂中断 ADB。厂商固件差异可能导致恢复失败，应用不保证所有设备适用。
+> [!CAUTION]
+> **网络安全提醒**：请仅在自己的设备与受信任的局域网内使用，保留原厂 ADB 授权验证，**严禁将 TCP 5555 端口映射到公网**。反馈问题时请附型号、系统/固件版本与日志，切勿上传设备序列号、MAC 地址或签名私钥。
 
-## 贡献与许可证
+---
 
-欢迎提交 Issue 或 Pull Request，尤其欢迎附带型号与固件信息的兼容性反馈。
+## 致谢与许可证
 
-本项目使用原生 Java 和 Android API 独立实现。参考同类问题的公开技术讨论：[Aerial TV 项目](https://github.com/pengchujin/aerial-tv)，但不安装、不依赖其应用或代码。
-
-作者：[gonwe](https://github.com/gonwe)。本项目以 [MIT License](LICENSE) 开源。
-
-### CI 签名与网络安全
-
-默认 CI 使用临时签名。为持续升级，可在仓库 Actions secrets 中同时配置 `ADB_GUARD_KEYSTORE_B64` 与 `ADB_GUARD_KEYPASS`，证书别名须为 `adbguard`，密钥与证书库使用相同密码；不应提交证书文件或公开密码。若签名与已安装版本不同，需先卸载本应用后重新配置。构建完成不代表已完成真机测试。
-
-网络 ADB 仅应在受信任的局域网使用；禁止将 5555 端口映射到互联网，使用后可关闭自动恢复并关闭调试功能。不同电视固件可能限制恢复行为。
+- **许可证**：[MIT License](LICENSE)
+- **参考**：参考了同类问题的公开讨论 [Aerial TV](https://github.com/pengchujin/aerial-tv)，代码完全独立实现、无外部依赖。
+- **维护者**：[gonwe](https://github.com/gonwe) · [项目规范](https://github.com/gonwe/gonwe/blob/main/PROJECT_STANDARDS.md)
